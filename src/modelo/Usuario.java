@@ -20,6 +20,7 @@ package modelo;
 public class Usuario extends Perfil {
 
     private String genero;
+    private String estado;
     
     /**
      * Constructor vacío de la clase {@code Usuario}.

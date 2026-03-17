@@ -5,15 +5,14 @@
  */
 package dao;
 
-import java.sql.*;
-import modelo.*;
-import modelo.DBConfig; // tu clase intermedia que usa ConnectionPool
-import java.util.Properties;
-import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.List;
 import alerta.PopUps;
 import exceptions.PoolSaturadoException;
+import java.io.InputStream;
+import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+import modelo.*;
 import pool.ConnectionPool;
 
 /**
@@ -104,6 +103,15 @@ public class DaoImplementsMySQL implements Dao {
             /*// Mantener la conexión abierta durante X segundos (para pruebas)
             System.out.println("⏳ Reteniendo conexión durante " + HOLD_TIME_SECONDS + " segundos para pruebas...");
             Thread.sleep(HOLD_TIME_SECONDS * 1000);*/
+            
+        } catch (PoolSaturadoException e) {
+            // 🔹 ESTO ES LO QUE FALTABA: Capturamos la excepción específica del Pool
+            System.err.println("⚠️ Pool saturado: " + e.getMessage());
+            javafx.application.Platform.runLater(() -> {
+                PopUps.notificar("Pool de conexiones saturado", 
+                        "No hay conexiones disponibles.\n"
+                        + "Por favor, espera unos segundos e intenta nuevamente.");
+            });
         } catch (Exception e) {
             e.printStackTrace();
         } finally {

@@ -1,10 +1,12 @@
 package pool;
 
+import exceptions.PoolSaturadoException;
 import java.io.InputStream;
-import org.apache.commons.dbcp2.BasicDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Properties;
+import java.util.Stack;
+import org.apache.commons.dbcp2.BasicDataSource;
 
 /**
  * Clase encargada de la gestión del pool de conexiones a la base de datos.
@@ -24,6 +26,10 @@ import java.util.Properties;
 public class ConnectionPool {
     /** Fuente de datos (pool de conexiones) gestionada por Apache DBCP. */
     private static BasicDataSource dataSource;
+    
+    
+    // 🔹 NUESTRA PILA: Aquí guardaremos los 5 coches (conexiones)
+    private static Stack<Connection> pilaConexiones = new Stack<>();
 
     static {
         try {
@@ -33,14 +39,17 @@ public class ConnectionPool {
                 throw new RuntimeException("❌ No se encontró configClase.properties en resources/");
             }
             props.load(input);
-
+            
             // Configuración del pool
             dataSource = new BasicDataSource();
             dataSource.setDriverClassName(props.getProperty("db.driver"));
             dataSource.setUrl(props.getProperty("db.url"));
             dataSource.setUsername(props.getProperty("db.user"));
             dataSource.setPassword(props.getProperty("db.password"));
-
+            
+            
+            //Metodo de basic data source
+            /*
             // Configuración del pool (solo desde el archivo .properties)
             int initialSize = Integer.parseInt(props.getProperty("db.initialSize"));
             int maxTotal = Integer.parseInt(props.getProperty("db.maxTotal"));
@@ -52,7 +61,25 @@ public class ConnectionPool {
             dataSource.setMaxIdle(maxIdle);
             dataSource.setMinIdle(minIdle);
             dataSource.setMaxWait(java.time.Duration.ofMillis(10000));
-
+            */
+            
+            
+            //Metodo STACK
+            // Leemos el tamaño máximo que nos pide el examen (debería ser 5 en tu properties)
+            int maxConexiones = Integer.parseInt(props.getProperty("db.maxTotal"));
+            
+            // Configuramos la fábrica para que pueda darnos esas 5 conexiones
+            dataSource.setInitialSize(maxConexiones);
+            dataSource.setMaxTotal(maxConexiones);
+            
+            // EL RETO DEL EXAMEN: Sacamos las 5 conexiones y las metemos en nuestra pila LIFO
+            for (int i = 0; i < maxConexiones; i++) {
+                pilaConexiones.push(dataSource.getConnection());
+            }
+            
+            
+            //Sysout basic data source
+            /*
             System.out.println("\n╔══════════════════════════════════════════════════════════╗");
             System.out.println("║          ✅ CONNECTION POOL INICIALIZADO                                                       ║");
             System.out.println("╠══════════════════════════════════════════════════════════╣");
@@ -62,12 +89,93 @@ public class ConnectionPool {
             System.out.println("║  • Máximo inactivas: " + maxIdle + "                                                           ║");
             System.out.println("║  • Mínimo inactivas: " + minIdle + "                                                          ║");
             System.out.println("╚══════════════════════════════════════════════════════════╝\n");
-
+            */
+            //Sysout STACK
+            System.out.println("\n╔══════════════════════════════════════════════════════════╗");
+            System.out.println("║          ✅ POOL (STACK) INICIALIZADO CORRECTAMENTE      ║");
+            System.out.println("╠══════════════════════════════════════════════════════════╣");
+            System.out.println("║  📊 Estado de la Pila (IL5.2):                           ║");
+            System.out.println("║  • Conexiones creadas y apiladas: " + pilaConexiones.size() + "                      ║");
+            System.out.println("╚══════════════════════════════════════════════════════════╝\n");
         } catch (Exception e) {
             e.printStackTrace();
             throw new RuntimeException("❌ Error al inicializar el pool de conexiones", e);
         }
     }
+    
+    
+    /**
+     * Obtiene una conexión de nuestra Pila (Stack).
+     *
+     * @return una conexión disponible sacada de la pila
+     * @throws SQLException si hay un error de base de datos
+     * @throws PoolSaturadoException REQUISITO IL5.6: Salta cuando solo queda 1 libre
+     */
+    public static synchronized Connection getConnection() throws SQLException, PoolSaturadoException {
+        
+        // 🔹 REQUISITO IL5.6 (LA EXCEPCIÓN): Si solo queda 1 conexión en la pila, lanzamos el aviso
+        if (pilaConexiones.size() == 1) {
+            throw new PoolSaturadoException("¡ATENCIÓN! El Pool solo dispone de 1 conexión más abierta.");
+        }
+
+        // Si la pila está completamente vacía (por seguridad)
+        if (pilaConexiones.isEmpty()) {
+            throw new SQLException("❌ El pool está saturado (0 conexiones). Espera a que se libere una.");
+        }
+
+        // 🔹 REQUISITO IL5.2: Sacamos la conexión de nuestra pila (LIFO)
+        Connection conn = pilaConexiones.pop();
+
+        // Mostrar estadísticas del pool (adaptadas a la pila)
+        System.out.println("📊 Estado del Pool (Pila):");
+        System.out.println("   • Conexiones en uso (activas): " + (5 - pilaConexiones.size()));
+        System.out.println("   • Conexiones en pila (inactivas): " + pilaConexiones.size());
+
+        return conn;
+    }
+
+    /**
+     * Cierra una conexión devolviéndola a nuestra Pila (Stack).
+     *
+     * @param conn conexión a devolver al pool
+     */
+    public static synchronized void closeConnection(Connection conn) {
+        if (conn != null) {
+            // 🔹 REQUISITO IL5.2: Devolvemos la conexión a la cima de la pila
+            pilaConexiones.push(conn);
+            
+            System.out.println("✅ Conexión liberada y devuelta a la pila.");
+            System.out.println("   • Conexiones disponibles ahora: " + pilaConexiones.size() + "/5");
+        }
+    }
+
+     /**
+     * Mantiene una conexión abierta durante un número determinado de segundos.
+     * (ESTE MÉTODO LO DEJAMOS IGUAL, ES LA "TRAMPA" PARA PROBAR EL EXAMEN)
+     */
+    public static void holdConnection(int seconds) {
+        try {
+            System.out.println("⏳ Manteniendo conexión abierta durante " + seconds + " segundos...");
+            Thread.sleep(seconds * 1000L);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Imprime las estadísticas actuales de la Pila.
+     */
+    public static void printPoolStats() {
+        System.out.println("\n╔══════════════════════════════════════════════════════════╗");
+        System.out.println("║              📊 ESTADÍSTICAS DE LA PILA                  ║");
+        System.out.println("╠══════════════════════════════════════════════════════════╣");
+        System.out.println("║  Conexiones en uso: " + (5 - pilaConexiones.size()) + "/5                               ║");
+        System.out.println("║  Conexiones libres en pila: " + pilaConexiones.size() + "                            ║");
+        System.out.println("╚══════════════════════════════════════════════════════════╝\n");
+    }
+}
+
+
 
      /**
      * Obtiene una conexión activa del pool.
@@ -75,6 +183,7 @@ public class ConnectionPool {
      * @return una conexión disponible del {@link BasicDataSource}
      * @throws SQLException si ocurre un error al obtener la conexión
      */
+/*
     public static Connection getConnection() throws SQLException {
         Connection conn = dataSource.getConnection();
 
@@ -86,7 +195,7 @@ public class ConnectionPool {
 
         return conn;
     }
-
+*/
     /**
      * Cierra una conexión (devolviéndola al pool).
      * <p>
@@ -95,6 +204,7 @@ public class ConnectionPool {
      *
      * @param conn conexión a devolver al pool
      */
+/*
     public static void closeConnection(Connection conn) {
         if (conn != null) {
             try {
@@ -109,7 +219,7 @@ public class ConnectionPool {
             }
         }
     }
-
+*/
      /**
      * Mantiene una conexión abierta durante un número determinado de segundos.
      * <p>
@@ -118,6 +228,7 @@ public class ConnectionPool {
      *
      * @param seconds número de segundos que se mantendrá la conexión abierta
      */
+/*
     public static void holdConnection(int seconds) {
         try {
             System.out.println("⏳ Manteniendo conexión abierta durante " + seconds + " segundos...");
@@ -126,13 +237,14 @@ public class ConnectionPool {
             Thread.currentThread().interrupt();
         }
     }
-
+*/
     /**
      * Imprime las estadísticas actuales del pool de conexiones en la consola.
      * <p>
      * Incluye el número de conexiones activas, inactivas y el total configurado.
      * </p>
      */
+/*
     public static void printPoolStats() {
         System.out.println("\n╔══════════════════════════════════════════════════════════╗");
         System.out.println("║              📊 ESTADÍSTICAS DEL POOL                    ║");
@@ -142,4 +254,6 @@ public class ConnectionPool {
         System.out.println("║  Conexiones totales: " + (dataSource.getNumActive() + dataSource.getNumIdle()) + "                              ║");
         System.out.println("╚══════════════════════════════════════════════════════════╝\n");
     }
+
 }
+*/
